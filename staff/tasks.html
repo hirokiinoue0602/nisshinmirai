@@ -138,6 +138,7 @@
       min-height: 44px;
     }
     .filters .stat { margin-left: auto; color: var(--text-light); font-size: 0.95rem; }
+    .filters .sort-dir-btn { padding: 0.55rem 0.9rem; font-size: 0.95rem; min-height: 44px; white-space: nowrap; }
 
     /* メインエリア */
     main { padding: 1rem; min-height: calc(100vh - 160px); }
@@ -469,6 +470,15 @@ service cloud.firestore {
       <select id="filter-assignee">
         <option value="">実行者：すべて</option>
       </select>
+      <select id="sort-by" aria-label="並び順">
+        <option value="dueDate">並び順：実行予定日</option>
+        <option value="startDate">並び順：開始日</option>
+        <option value="category">並び順：カテゴリ</option>
+        <option value="priority">並び順：優先度</option>
+        <option value="status">並び順：状態</option>
+        <option value="title">並び順：タイトル</option>
+      </select>
+      <button class="btn btn-outline sort-dir-btn" id="sort-dir" aria-label="昇順/降順切替" title="昇順/降順切替">↑ 昇順</button>
       <input type="search" id="filter-search" placeholder="🔎 タイトル検索">
       <span class="stat" id="stat"></span>
     </div>
@@ -682,6 +692,25 @@ service cloud.firestore {
       );
     }
 
+    // ======== 並び替え ========
+    function sortTasks(arr) {
+      const k = sortKey, asc = sortAsc;
+      const ORDER_PRIORITY = { '高': 0, '中': 1, '低': 2 };
+      const ORDER_STATUS = { '進行中': 0, '未着手': 1, '保留': 2, '完了': 3 };
+      const ORDER_CATEGORY = Object.fromEntries(CATEGORIES.map((c, i) => [c, i]));
+      const ranked = (val, table) => table[val] ?? 99;
+      return arr.slice().sort((a, b) => {
+        let av = a[k], bv = b[k];
+        if (k === 'priority')   { av = ranked(av, ORDER_PRIORITY); bv = ranked(bv, ORDER_PRIORITY); }
+        else if (k === 'status'){ av = ranked(av, ORDER_STATUS);   bv = ranked(bv, ORDER_STATUS);   }
+        else if (k === 'category'){ av = ranked(av, ORDER_CATEGORY); bv = ranked(bv, ORDER_CATEGORY); }
+        else { av = av ?? ''; bv = bv ?? ''; }
+        if (av < bv) return asc ? -1 : 1;
+        if (av > bv) return asc ? 1 : -1;
+        return 0;
+      });
+    }
+
     // ======== レンダリング ========
     function render() {
       document.getElementById('stat').textContent = `全${tasks.length}件 / 完了${tasks.filter(t=>t.status==='完了').length}件`;
@@ -692,16 +721,7 @@ service cloud.firestore {
     }
 
     function renderList() {
-      const filtered = getFiltered().slice().sort((a, b) => {
-        const av = a[sortKey] ?? '', bv = b[sortKey] ?? '';
-        if (sortKey === 'priority') {
-          const order = { '高': 0, '中': 1, '低': 2 };
-          return ((order[av] ?? 9) - (order[bv] ?? 9)) * (sortAsc ? 1 : -1);
-        }
-        if (av < bv) return sortAsc ? -1 : 1;
-        if (av > bv) return sortAsc ? 1 : -1;
-        return 0;
-      });
+      const filtered = sortTasks(getFiltered());
       const tbody = document.getElementById('list-body');
       document.getElementById('list-empty').hidden = filtered.length > 0;
       tbody.innerHTML = filtered.map(t => `
@@ -754,7 +774,7 @@ service cloud.firestore {
 
     function renderGantt() {
       const wrap = document.getElementById('gantt');
-      let filtered = getFiltered().filter(t => t.startDate || t.dueDate);
+      let filtered = sortTasks(getFiltered().filter(t => t.startDate || t.dueDate));
       if (filtered.length === 0) {
         wrap.innerHTML = '<div class="empty">日付が入ったタスクがありません</div>';
         wrap.style.display = 'block';
@@ -905,7 +925,7 @@ service cloud.firestore {
 
     function renderKanban() {
       const root = document.getElementById('kanban');
-      const filtered = getFiltered();
+      const filtered = sortTasks(getFiltered());
       root.innerHTML = STATUSES.map(s => {
         const items = filtered.filter(t => (t.status || '未着手') === s);
         const cards = items.map(t => {
@@ -1028,11 +1048,24 @@ service cloud.firestore {
     ['filter-category','filter-status','filter-assignee','filter-search'].forEach(id => {
       document.getElementById(id).addEventListener('input', render);
     });
+    // 並び順ドロップダウン
+    const sortByEl = document.getElementById('sort-by');
+    const sortDirEl = document.getElementById('sort-dir');
+    sortByEl.value = sortKey;
+    function updateSortDirLabel() {
+      sortDirEl.textContent = sortAsc ? '↑ 昇順' : '↓ 降順';
+    }
+    updateSortDirLabel();
+    sortByEl.addEventListener('change', () => { sortKey = sortByEl.value; render(); });
+    sortDirEl.addEventListener('click', () => { sortAsc = !sortAsc; updateSortDirLabel(); render(); });
+    // 列見出しクリックでも並び順を変更（ドロップダウンと同期）
     document.querySelectorAll('.task-table th[data-sort]').forEach(th => {
       th.addEventListener('click', () => {
         const k = th.dataset.sort;
         if (sortKey === k) sortAsc = !sortAsc;
         else { sortKey = k; sortAsc = true; }
+        sortByEl.value = sortKey;
+        updateSortDirLabel();
         render();
       });
     });
