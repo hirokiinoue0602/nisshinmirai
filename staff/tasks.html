@@ -467,7 +467,7 @@ service cloud.firestore {
         <option>保留</option>
       </select>
       <select id="filter-assignee">
-        <option value="">担当者：すべて</option>
+        <option value="">実行者：すべて</option>
       </select>
       <input type="search" id="filter-search" placeholder="🔎 タイトル検索">
       <span class="stat" id="stat"></span>
@@ -481,9 +481,9 @@ service cloud.firestore {
             <tr>
               <th data-sort="title">タイトル</th>
               <th data-sort="category">カテゴリ</th>
-              <th data-sort="assignee">担当</th>
+              <th data-sort="assignee">実行者</th>
               <th data-sort="startDate">開始</th>
-              <th data-sort="dueDate">期限</th>
+              <th data-sort="dueDate">実行予定日</th>
               <th data-sort="status">状態</th>
               <th data-sort="priority">優先度</th>
             </tr>
@@ -543,7 +543,7 @@ service cloud.firestore {
             <select name="category" id="form-category"></select>
           </div>
           <div>
-            <label>担当者</label>
+            <label>実行者</label>
             <input type="text" name="assignee" placeholder="例: 山田">
           </div>
         </div>
@@ -553,7 +553,7 @@ service cloud.firestore {
             <input type="date" name="startDate">
           </div>
           <div>
-            <label>期限</label>
+            <label>実行予定日</label>
             <input type="date" name="dueDate">
           </div>
         </div>
@@ -666,7 +666,7 @@ service cloud.firestore {
     function refreshAssigneeFilter() {
       const set = new Set(tasks.map(t => t.assignee).filter(Boolean));
       const cur = filterAssignee.value;
-      filterAssignee.innerHTML = '<option value="">担当者：すべて</option>' +
+      filterAssignee.innerHTML = '<option value="">実行者：すべて</option>' +
         [...set].sort().map(a => `<option ${a===cur?'selected':''}>${esc(a)}</option>`).join('');
     }
 
@@ -886,7 +886,7 @@ service cloud.firestore {
         const evHtml = items.map(t => {
           const isDue = t.dueDate === dStr && t.startDate !== dStr;
           const completed = t.status === '完了';
-          return `<span class="cal-event ${isDue?'due':''} ${completed?'completed':''}" data-id="${t.id}" title="${esc(t.title)} (${isDue?'期限':'開始'})">${isDue?'⏰':'▶'} ${esc(t.title)}</span>`;
+          return `<span class="cal-event ${isDue?'due':''} ${completed?'completed':''}" data-id="${t.id}" title="${esc(t.title)} (${isDue?'実行予定日':'開始'})">${isDue?'⏰':'▶'} ${esc(t.title)}</span>`;
         }).join('');
         html += `<div class="cal-cell ${isToday?'today':''} ${dow===0?'sun':''} ${dow===6?'sat':''}">
           <span class="cal-date">${day}</span>${evHtml}</div>`;
@@ -984,7 +984,7 @@ service cloud.firestore {
       e.preventDefault();
       const data = Object.fromEntries(new FormData(form));
       if (data.startDate && data.dueDate && data.startDate > data.dueDate) {
-        alert('期限は開始日以降にしてください');
+        alert('実行予定日は開始日以降にしてください');
         return;
       }
       const payload = { ...data, updatedAt: serverTimestamp() };
@@ -1055,7 +1055,9 @@ service cloud.firestore {
 
     // CSV エクスポート/インポート
     const CSV_COLUMNS = ['title','category','assignee','startDate','dueDate','status','priority','notes'];
-    const CSV_HEADERS_JP = ['タイトル','カテゴリ','担当者','開始日','期限','状態','優先度','メモ'];
+    const CSV_HEADERS_JP = ['タイトル','カテゴリ','実行者','開始日','実行予定日','状態','優先度','メモ'];
+    // 旧ラベル（後方互換のため取込時のみ受け付け）
+    const CSV_HEADERS_LEGACY = { 'assignee': '担当者', 'dueDate': '期限' };
 
     function csvEscape(v) {
       const s = String(v ?? '');
@@ -1095,11 +1097,13 @@ service cloud.firestore {
       const rows = parseCSV(text);
       if (rows.length === 0) return [];
       const header = rows[0].map(h => h.trim());
-      // 日本語ヘッダー or 英語キーのどちらでも受け付ける
+      // 日本語ヘッダー or 英語キー or 旧ラベル のいずれでも受け付ける
       const idxMap = CSV_COLUMNS.map((key, i) => {
         const jp = CSV_HEADERS_JP[i];
+        const legacy = CSV_HEADERS_LEGACY[key];
         let idx = header.indexOf(key);
         if (idx === -1) idx = header.indexOf(jp);
+        if (idx === -1 && legacy) idx = header.indexOf(legacy);
         return idx;
       });
       return rows.slice(1).map(r => {
